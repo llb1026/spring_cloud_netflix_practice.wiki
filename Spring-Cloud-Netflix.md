@@ -1,5 +1,3 @@
-# Spring Cloud Netflix
-
 ## TOC
 
 - [Intro](#intro)
