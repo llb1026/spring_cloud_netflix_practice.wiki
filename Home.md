@@ -85,3 +85,88 @@
 
 간단히 위 목록을 도식화한 그림은 아래와 같습니다.
 
+### Eureka Server 구성
+
+기본적으로 아래의 3개 어플리케이션이 필요합니다.
+
+1. 서비스 디스커버리 노드가 될 Eureka Server 어플리케이션
+2. Eureka를 통해 API를 요청할 API Caller 어플리케이션 A
+3. A의 요청에 대해 응답을 줄 API Callee 어플리케이션 B
+
+Eureka Server 어플리케이션은 아래와 같이 만들 수 있습니다.
+
+1. 의존성 추가 (build.gradle 파일)
+
+    ```yml
+    dependencies {
+        implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka- 
+    server'
+        ...
+    }
+    ```
+
+2. 유레카 서버 어노테이션 추가
+
+    ```java  
+    @SpringBootApplication
+    @EnableEurekaServer       // 이 부분
+    public class EurekaServerApplication {
+	    ...
+    }
+    ```
+
+3. 구성 설정 (application.properties 파일)
+
+    ```text
+    server.port=8761                        // Eureka Server가 listen할 포트
+    eureka.instance.hostname=eureka         // Eureka Server의 호스트명
+    eureka.client.registerWithEureka=false  // Eureka Server에 자기 자신을 등록하지 않겠다는 의미
+    eureka.client.fetchRegistry=false       // 레지스트리 정보를 로컬에 캐싱하지 않겠다는 의미
+    eureka.client.serviceUrl.defaultZone=http://${registry.host:localhost}:${server.port}/eureka/
+    ```
+
+여기까지 구성 후 어플리케이션을 실행시켜 localhost:8761 로 접속하면 간단한 Eureka Server 대시보드를 확인할 수 있습니다.
+
+지금은 Eureka Server에 등록된 인스턴스가 없기 때문에 빈 목록으로 보입니다.
+
+### 인스턴스 구성
+
+서비스 디스커버리에 등록할 API Caller, Callee 어플리케이션을 만들어봅니다.
+
+1. 의존성 추가 (build.gradle 파일)
+
+    ```yml
+    dependencies {
+        implementation 'org.springframework.cloud:spring-cloud-starter-netflix-eureka- 
+    client'
+        ...
+    }
+    ```
+
+2. 인스턴스 등록 어노테이션 추가
+
+    ```java
+    @SpringBootApplication
+    @EnableDiscoveryClient   // 이 부분
+    public class ApiCalleeApplication {
+        ...
+    }
+    ```
+
+3. 구성 설정 (application.properties 파일)
+
+    ```text
+    spring.application.name=apicallee       // 서비스 디스커버리에 등록할 인스턴스의 논리적 이름
+    eureka.instance.preferIpAddress=true    // 인스턴스 이름 대신 IP주소를 등록하겠다는 의미
+    eureka.client.registerWithEureka=true   // Eureka Server에 자기 자신을 등록하겠다는 의미
+    eureka.client.serviceUrl.defaultZone=http://${registry.host:localhost}:${server.port}/eureka/
+    ```
+
+> Eureka Server에 등록하는 인스턴스 식별자로는 Application ID와 Instance ID가 있습니다. Application ID는 인스턴스의 그룹을 의미하며, 위 프로퍼티 파일에서 명시한 spring.application.name 입니다. Instance ID는 동일한 인스턴스가 여러 개 떠 있을 때, 각 인스턴스를 구분하는 임의의 숫자입니다.
+
+> 인스턴스의 논리적 이름 대신 IP주소를 등록하는 이유는 컨테이너 기반 (ex. Docker) 배포 시 컨테이너가 DNS 엔트리가 없는 임의로 생성된 호스트명을 부여받아 시작하기 때문에, API Caller가 Callee의 위치를 정상적으로 찾지 못합니다. 이를 방지하기 위해 항상 eureka.instance.preferIpAddress=true로 설정해두는 편이 적절하다고 합니다.
+
+이렇게 인스턴스가 Eureka Server에 등록되면 Eureka Server는 지속적인 health check를 통해 인스턴스의 상태를 가용 인스턴스 목록에 업데이트할 것입니다.
+
+보통 Eureka Server에 등록된 인스턴스는 30초마다 자신의 상태를 Eureka Server에 알리며, 이 주기는 별도로 설정할 수 있습니다
+
