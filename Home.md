@@ -170,3 +170,169 @@ Eureka Server 어플리케이션은 아래와 같이 만들 수 있습니다.
 
 보통 Eureka Server에 등록된 인스턴스는 30초마다 자신의 상태를 Eureka Server에 알리며, 이 주기는 별도로 설정할 수 있습니다
 
+## Ribbon as Client Side Load Balancing
+
+### 서비스 디스커버리만으로 충분하지 않은 이유
+
+Eureka Server만 있다고 가정하면, 모든 API 요청은 Eureka Server를 통하게 되어 Eureka Server가 새로운 병목 지점이 될 수 있습니다.
+
+서비스 디스커버리 의존성을 줄이기 위해 클라이언트 부하 분산이라는 방법을 사용할 수 있으며, 여기에 Ribbon이 활용됩니다.
+
+### 클라이언트 부하 분산의 역할
+
+* 서비스 디스커버리의 가용 인스턴스 목록을 캐싱하여 각 마이크로서비스 인스턴스 로컬에 저장한다
+* 어떤 인스턴스가 API를 호출할 때 먼저 로컬에 캐싱된 인스턴스 목록을 참조한다
+* 일반적으로 클라이언트 측 캐싱은 RR(Round-Robbin) 알고리즘을 사용해 API 호출을 여러 인스턴스로 분산한다
+* 주기적으로 서비스 디스커버리에 접속해 로컬 캐시를 업데이트한다
+
+클라이언트 로드밸런서를 추가한 그림은 아래와 같습니다.
+
+### RestTemplate을 사용한 Ribbon 구성
+
+> Spring Cloud 초기에는 Ribbon이 RestTemplate 클래스를 지원했지만, 현재는 더이상 지원되지 않습니다.
+따라서 RestTemplate에서 Ribbon을 사용하려면 '@LoadBalanced' 어노테이션을 직접 추가해줘야 합니다.
+다른 대안은 Netflix Feign 클라이언트로 서비스를 호출하는 것인데, 후에 추가하도록 하겠습니다.
+
+1. 의존성 추가 (build.gradle 파일)
+
+    ```yml
+    dependencies {
+        implementation 'org.springframework.cloud:spring-cloud-starter-netflix-ribbon'
+        ...
+    }
+    ```
+
+2. restTemplate 정의
+
+    ```java
+    @LoadBalanced
+    @Bean
+    RestTemplate restTemplate() {
+        return new RestTemplate();
+    }
+    ```
+
+3. 클라이언트 로드밸런서 어노테이션 추가
+
+    ```java
+    @SpringBootApplication
+    @EnableDiscoveryClient
+    @RibbonClient(name = "apicallee", configuration = RibbonConfiguration.class)
+    public class ApiCallerApplication {
+        ...
+        @Autowired
+        RestTemplate restTemplate;
+
+        ...
+        @RequestMapping("/call/api")
+        public String blah() {
+                ...
+                // 위 RibbonClient 어노테이션에서 명시한 목적지를 서비스 디스커버리에서 검색
+                this.restTemplate.getForObject("http://apicallee/answer", String.class);
+        }
+    }
+    ```
+
+위의 간단한 예시에서 ApiCaller 인스턴스로 "/call/api" 요청이 들어오면 ApiCallee 인스턴스의 "/answer"를 호출하도록 되어 있습니다.
+
+'@RibbonClient' 어노테이션에서 명시한 name은 application.properties 파일의 spring.application.name과 일치합니다.
+
+## Zuul as API Gateway
+
+### API 게이트웨이의 역할
+
+API 호출에 대한 **보안**과 **로깅** 등을 트래킹하기 위해 각 요청에 대한 *필터*와 *라우터* 역할을 하는 API 게이트웨이가 필요합니다.
+
+만약 API 게이트웨이가 없이 보안, 로깅, 사용자 추적 등을 각 마이크로서비스 인스턴스에서 제각각 구현하게 된다면 일관성이 떨어지고 인스턴스 간의 의존성이 더 복잡해질 수 있습니다.
+
+마이크로서비스 아키텍처에서 API 게이트웨이는 아래와 같은 역할을 수행합니다.
+
+* 하나의 entry point URL 뒤에 모든 서비스를 배치하고, 서비스 디스커버리를 이용해 모든 호출을 실제 인스턴스로 매핑한다
+* API 게이트웨이를 경유하는 모든 호출에 TID (고유한 ID)를 삽입한다
+* 호출 시 생성된 TID를 응답에 삽입하고 클라이언트(API Caller)에 회신한다
+* 정적/동적 라우팅을 지원한다
+* 호출에 대한 인증(authentication)과 인가(authorization)을 처리한다
+* 호출 로그와 이에 따른 지표를 수집한다
+
+앞서 서비스 디스커버리 부분에서 언급했던 것처럼, API 게이트웨이도 SPOF가 될 가능성이 있습니다. 가능한 API 게이트웨이 코드를 간결하고 stateless하게 유지하여 쉽게 다중화할 수 있도록 해야 합니다.
+
+### 라우터 구성
+
+1. 의존성 추가 (build.gradle 파일)
+
+    ```yml
+    dependencies {
+        implementation 'org.springframework.cloud:spring-cloud-starter-netflix-zuul'
+        ...
+    }
+    ```
+
+2. API 게이트웨이 어노테이션 추가
+
+    ```java
+    @SpringBootApplication
+    @EnableDiscoveryClient
+    @EnableZuulProxy       // 이 부분
+    public class ApiCallerApplication {
+        ...
+    }
+    ```
+
+3. 구성 설정 (application.properties 파일)
+
+    ```text
+    server.port=8762
+    spring.application.name=zuul
+    eureka.client.registerWithEureka=true
+    eureka.client.fetchRegistry=false
+    eureka.client.serviceUrl.defaultZone=http://${registry.host:localhost}:${server.port}/eureka/
+    ```
+
+이제 Eureka Server, API Caller 어플리케이션, API Callee 어플리케이션, 그리고 Zuul 어플리케이션을 실행한 후 localhost:8762/actuator/routes 로 접속해보면 서비스 디스커버리에 의해 Zuul이 라우팅할 수 있는 API 목록을 확인할 수 있습니다.
+
+## 실습
+
+### 스펙
+
+* Java 11
+* Spring Boot 2.2.6
+* Eureka
+* Ribbon
+* Swagger 2
+* Sleuth
+* Zipkin
+
+### 구성도
+
+### 소스코드
+
+https://github.com/llb1026/spring_cloud_netflix_practice 개인 repo에 우선 커밋
+
+### 로컬에서 실행
+
+1. Build projects using gradle
+
+    ```bash
+    $ cd PROJECT_DIRECTORY
+    $ gradle bootjar
+    ```
+
+2. Run jar file with specific port
+
+    ```bash
+    // =========== Port Info ===========
+    // eureka-server: 8761
+    // zuul-application: 8762
+    // zipkin-server: 9411
+    // ribbon-client: 8888
+    // ribbon-server: 9090, 9091, 9092 ...
+    // =================================
+    $ java -jar -Dserver.port=XXXX build/libs/YYYY.jar
+    ```
+
+3. Open the browser and go to http://localhost:8761 to check the Eureka server dashboard
+4. Open the browser and go to http://localhost:8762/actuator/routes to check all the routes that Zuul can use according to the Eureka
+5. Open the browser and go to http://localhost:8888/frontend to check how Ribbon works
+6. Open the browser and go to http://localhost:8762/ribbonclient/frontend to check how Zuul routes request
+7. Open the browser and go to http://localhost:8888/swagger-ui.html to check the swagger dashboard for ribbon-client
+8. Open the browser and go to http://localhost:9411/zipkin to check the Zipkin server dashboard
