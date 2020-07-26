@@ -83,6 +83,8 @@
 
 간단히 위 목록을 도식화한 그림은 아래와 같습니다.
 
+![](https://github.com/llb1026/spring_cloud_netflix_practice/blob/master/images/%EB%AC%B4%EC%A0%9C.001.jpeg?raw=true)
+
 ### Eureka Server 구성
 
 기본적으로 아래의 3개 어플리케이션이 필요합니다.
@@ -184,6 +186,8 @@ Eureka Server만 있다고 가정하면, 모든 API 요청은 Eureka Server를 �
 * 주기적으로 서비스 디스커버리에 접속해 로컬 캐시를 업데이트한다
 
 클라이언트 로드밸런서를 추가한 그림은 아래와 같습니다.
+
+![](https://github.com/llb1026/spring_cloud_netflix_practice/blob/master/images/%EB%AC%B4%EC%A0%9C.002.jpeg?raw=true)
 
 ### RestTemplate을 사용한 Ribbon 구성
 
@@ -301,6 +305,8 @@ API 호출에 대한 **보안**과 **로깅** 등을 트래킹하기 위해 각 
 * Zipkin
 
 ### 구성도
+
+![](https://github.com/llb1026/spring_cloud_netflix_practice/blob/master/images/%EB%AC%B4%EC%A0%9C.003.jpeg?raw=true)
 
 ### 소스코드
 
